@@ -139,7 +139,7 @@ class Index extends BaseIndex
             }
         }
 
-        return $this->insertMultiple(Arr::wrap($document));
+        return $this->insertMultiple(collect($document));
 
     }
 

@@ -1,5 +1,17 @@
 {
     "name": "laluciole/elasticsearch-driver",
+    "license": "proprietary",
+    "description": "ElasticSearch Statamic driver",
+    "homepage": "https://www.laluciole.dev/",
+    "type": "statamic-addon",
+    "authors": [
+        {
+            "name": "La Luciole SAS"
+        }
+    ],
+    "support": {
+        "email": "support@laluciole.dev"
+    },
     "autoload": {
         "psr-4": {
             "Laluciole\\ElasticsearchDriver\\": "src"
@@ -11,6 +23,9 @@
         }
     },
     "require": {
+        "elasticsearch/elasticsearch": "^8.0",
+        "php": "^8.2",
+        "laravel/framework": "^12.0",
         "statamic/cms": "^6.0"
     },
     "require-dev": {
@@ -18,13 +33,14 @@
     },
     "config": {
         "allow-plugins": {
-            "pixelfear/composer-dist-plugin": true
+            "pixelfear/composer-dist-plugin": true,
+            "php-http/discovery": true
         }
     },
     "extra": {
         "statamic": {
             "name": "Elasticsearch Driver",
-            "description": "Elasticsearch Driver addon"
+            "description": "Use ElasticSearch Engine into Statamic"
         },
         "laravel": {
             "providers": [

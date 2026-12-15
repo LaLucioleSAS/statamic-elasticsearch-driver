@@ -218,7 +218,7 @@ class Index extends BaseIndex
     }
 
     public function searchUsingApi(
-        $query,
+        $term,
         int $limit = null,
         int $offset = 0,
         $sites = null,
@@ -229,10 +229,42 @@ class Index extends BaseIndex
     {
 
         $limit = $limit ?? 200;
+        $tolerance = $this->toleranceConfig();
+
         $use_status_filter = $status != null;
         $use_collections_filter = $collections != null;
         $use_content_type_filter = $content_type != null;
         $use_sites_filter = $sites != null;
+
+        $match = [
+            'query'  => $term
+        ];
+
+        if ($tolerance['typo']['enabled']) {
+            $match['fuzziness']      = $tolerance['typo']['fuzziness'];
+            $match['prefix_length']  = $tolerance['typo']['prefix_length'];
+            $match['max_expansions'] = $tolerance['typo']['max_expansions'];
+        }
+
+        $should = [
+            ['multi_match' => $match],
+        ];
+
+        // if phonetic : no tolerance because too much noise
+        if ($tolerance['phonetic']['enabled']) {
+            $phoneticFields = array_map(
+                fn ($f) => $f . '.phonetic^' . $tolerance['phonetic']['boost'],
+                $tolerance['phonetic']['fields']
+            );
+
+            $should[] = [
+                'multi_match' => [
+                    'query'  => $term,
+                    'fields' => $phoneticFields,
+                    'type'   => 'best_fields',
+                ],
+            ];
+        }
 
         $params = [
             'index' => $this->indexName(),
@@ -242,16 +274,14 @@ class Index extends BaseIndex
                 'query' => [
                     'bool' => [
                         'filter' => [],
-                        'must' => [
-                            'multi_match' => [
-                                'query' => $query,
-                            ]
-                        ]
+                        'should' => $should,
+                        'minimum_should_match' => 1,
                     ]
                 ]
             ]
         ];
 
+    // FILTERS
         if ($use_status_filter) {
             $params["body"]["query"]["bool"]["filter"][] = [
                 "terms" => [
@@ -382,24 +412,58 @@ class Index extends BaseIndex
         //delete index if already exist
         $this->deleteIndex();
 
+        $tolerance = $this->toleranceConfig();
+
+        $properties = [
+            'site'         => ['type' => 'keyword'],
+            'status'       => ['type' => 'keyword'],
+            'collection'   => ['type' => 'keyword'],
+            'content_type' => ['type' => 'keyword'],
+        ];
+
+        // if we use synonyms, check if synonym set exists before creating index
+        if (!empty($tolerance['synonyms']['enabled'])) {
+            $set = $tolerance['synonyms']['set'];
+            try {
+                $this->client->synonyms()->getSynonym(['id' => $set]);
+            } catch (\Elastic\Elasticsearch\Exception\ClientResponseException $e) {
+                if ($e->getResponse()->getStatusCode() === 404) {
+                    throw new \Exception("Synonym set [{$set}] not found. Create it in Kibana (Elasticsearch → Relevance → Synonyms) or via API before relauching index creation");
+                }
+                throw $e;
+            }
+        }
+
         // set params for creating index
         $params = [
             'index' => $this->indexName(),
             'body' => [
                 'settings' => [
-                    'number_of_shards' => 3,
-                    'number_of_replicas' => 2,
-                    'highlight.max_analyzed_offset' => 6000000
+                    'number_of_shards' => $this->config()['settings']['shards'] ?? 1,
+                    'number_of_replicas' => $this->config()['settings']['replicas'] ?? 0,
+                    'highlight.max_analyzed_offset' => 6000000,
+                    'analysis' => $this->buildAnalysis($tolerance),
                 ],
                 'mappings' => [
                     '_source' => [
                         'enabled' => true
                     ],
-                    "properties" => [
-                        "site" => ["type" => "keyword"],
-                        "status" => ["type" => "keyword"],
-                        "collection" => ["type" => "keyword"],
-                        "content_type" => ["type" => "keyword"],
+                    "properties" => $properties,
+                    'dynamic_templates' => [
+                        [
+                            'all_text_fields' => [
+                                'match_mapping_type' => 'string',
+                                'match'   => '*',
+                                'mapping' => [
+                                    'type'           => 'text',
+                                    'analyzer'       => 'laluciole_index',
+                                    'search_analyzer' => 'laluciole_search',
+                                    'fields'         => [
+                                        'raw' => ['type' => 'keyword', 'ignore_above' => 256],
+                                    ],
+                                ],
+                            ],
+                        ],
                     ],
                 ]
             ]
@@ -433,6 +497,161 @@ class Index extends BaseIndex
         $this->client->ingest()->putPipeline($pipeline);
 
     }
+
+    /**
+     * Constructor of settings.analysis from config
+     *
+     * @param  array $tolerance
+     * @return array
+     */
+    protected function buildAnalysis(array $tolerance): array
+    {
+        $analysis = [];
+
+        $charFilters = ['html_strip']; // html_strip : remove html tags from content
+
+        // Step 1 - char_filter : normalize characters if needed
+        if (!empty($tolerance['char_filter'])) {
+            $mappings = [];
+            foreach ($tolerance['char_filter'] as $from => $to) {
+                $mappings[] = $from . '=>' . $to;
+            }
+            $analysis['char_filter']['typo_mappings'] = [
+                'type'     => 'mapping',
+                'mappings' => $mappings,
+            ];
+            $charFilters[] = 'typo_mappings';
+        }
+
+        // Step 2 - Filters
+        $filters = ['lowercase'];
+
+        // Accents
+        if ($tolerance['accents']) {
+            $analysis['filter']['accent_folding'] = [
+                'type'               => 'asciifolding',
+                'preserve_original'  => true,
+            ];
+            $filters[] = 'accent_folding';
+        }
+
+        // Separators - / CamelCase
+        if ($tolerance['separators']) {
+            $analysis['filter']['word_delimiter'] = [
+                'type'                  => 'word_delimiter_graph',
+                'preserve_original'     => true,
+                'generate_word_parts'   => true,
+                'generate_number_parts' => true,
+                'catenate_words'        => false,
+                'catenate_numbers'      => false,
+                'catenate_all'          => false,
+                'split_on_case_change'  => true,
+                'split_on_numerics'     => false,
+                'stem_english_possessive' => true,
+            ];
+            $filters[] = 'word_delimiter';
+        }
+
+        // Phonetic
+        if ($tolerance['phonetic']['enabled']) {
+            $analysis['filter']['phonetic'] = [
+                'type'    => 'phonetic',
+                'encoder' => $tolerance['phonetic']['encoder'],
+                'replace' => true,
+            ];
+            if (!empty($tolerance['phonetic']['language'])) {
+                $analysis['filter']['phonetic']['language'] = $tolerance['phonetic']['language'];
+            }
+
+            $analysis['analyzer']['laluciole_phonetic'] = [
+                'type'      => 'custom',
+                'tokenizer' => 'standard',
+                'filter'    => ['lowercase', 'accent_folding', 'phonetic'],
+            ];
+        }
+
+        // Synonyms
+        if (!empty($tolerance['synonyms']['enabled']) && $tolerance['synonyms']['set']!=null ) {
+            $analysis['filter']['synonyms'] = [
+                'type'          => 'synonym_graph',
+                'synonyms_set'  => $tolerance['synonyms']['set'],
+                'updateable'    => true,
+                'lenient'       => true,
+            ];
+        }
+
+
+        // Step 3 -  Apply filters to analyser
+        $analysis['analyzer']['laluciole_index'] = [
+            'type'        => 'custom',
+            'tokenizer'   => 'standard',
+            'char_filter' => $charFilters,
+            'filter'      => $filters,
+        ];
+
+
+        if(!empty($tolerance['synonyms']['enabled'])) {
+            $filters = array_merge(
+                array_diff($filters, ['word_delimiter']),
+                ['synonyms'],
+                ['word_delimiter'],
+            );
+        }
+
+        $analysis['analyzer']['laluciole_search'] = [
+            'type'        => 'custom',
+            'tokenizer'   => 'standard',
+            'char_filter' => $charFilters,
+            'filter'      => $filters,
+        ];
+
+        return $analysis;
+    }
+
+
+    /**
+     * Build sub fields for specific text field.
+     * Multi fields allow indexing from different ways:
+     *  - original field for permissive search
+     *  - sub field .raw for sorting
+     *  - sub field .phonetic
+     *
+     * @param  array  $tolerance
+     * @param  string $field
+     * @return array
+     */
+    protected function buildTextFieldMapping(array $tolerance, string $field): array
+    {
+        $mapping = [
+            'type'           => 'text',
+            'analyzer'       => 'laluciole_index',
+            'search_analyzer' => 'laluciole_search',
+            'fields' => [
+                'raw' => ['type' => 'keyword', 'ignore_above' => 256],
+            ],
+        ];
+
+        if ($tolerance['phonetic']['enabled'] && in_array($field, $tolerance['phonetic']['fields'], true)) {
+            $phoneticFilter = [
+                'type'    => 'phonetic',
+                'encoder' => $tolerance['phonetic']['encoder'],
+                'replace' => true,
+            ];
+
+            if (!empty($tolerance['phonetic']['language'])) {
+                $phoneticFilter['language'] = $tolerance['phonetic']['language'];
+            }
+
+            $mapping['fields']['phonetic'] = [
+                'type'           => 'text',
+                'analyzer'       => 'laluciole_index',
+                'search_analyzer' => 'laluciole_phonetic',
+            ];
+        }
+
+        return $mapping;
+    }
+
 
     /**
      * Delete current index
@@ -480,4 +699,38 @@ class Index extends BaseIndex
 
         return  $this->client->search($params);
     }
+
+
+     /**
+     * Read config tolerance section
+     * @return array
+     */
+    protected function toleranceConfig(): array
+    {
+        $tolerance = $this->config()['tolerance'] ?? [];
+
+        return array_replace_recursive([
+            'accents'     => false,
+            'separators'  => false,
+            'char_filter' => [],
+            'typo'        => [
+                'enabled'        => false,
+                'fuzziness'      => 'AUTO:3,6',
+                'prefix_length'  => 1,
+                'max_expansions' => 50,
+            ],
+            'phonetic' => [
+                'enabled'  => false,
+                'encoder'  => 'metaphone',
+                'language' => null,
+                'fields'   => [],
+                'boost'    => 2.0,
+            ],
+            'synonyms' => [
+               'enabled'  => false,
+               'set'  => null,
+            ],
+        ], $tolerance);
+    }
+
 }

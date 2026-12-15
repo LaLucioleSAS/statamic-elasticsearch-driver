@@ -47,9 +47,46 @@ You can add more arguments, like :
 ``` php
 'settings' => [
     'assetscharlimit' => 100000,
+    'shards'        => 1,
+    'replicas'      => 0,
+],
+'tolerance' => [
+    'accents'        => false,
+    'separators'     => false,
+    'char_filter'    => ['’' => "'", 'œ' => 'oe', 'æ' => 'ae'],
+    'typo'           => [
+        'enabled'    => false,
+        'fuzziness'  => 'AUTO:3,6',
+        'prefix_length' => 1,
+        'max_expansions' => 50,
+    ],
+    'phonetic'       => [
+        'enabled'    => false,
+        'encoder'    => 'metaphone',
+        'language'   => 'fr',
+        'fields'     => ['title', 'description', 'content'],
+    ],
+    'synonyms' => [
+        'enabled' => false,
+        'set'     => 'set_name',
+    ],
 ],
 ```
-TODO : settings list
+
+#### Search index parameters
+Settings group :
+
+Tolerance Group :
+* accents
+* separators
+* char_filter : Provide a list of character replacement (normalizing characters). Useful for French typography (curved vs. straight apostrophes) and ligatures.
+* typo.enabled : true or false
+* typo.fuzziness : fuzziness range for queries, based on https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#fuzziness (Default value is AUTO:3,6)
+* typo.prefix_length : Number of beginning characters left unchanged when creating expansions. Defaults to 0.
+* typo.max_expansions : Maximum number of variations created. Defaults to 50.
+* synonyms.enable
+* synonyms.set
+ 
 
 If you use Bard fields, please use the `Laluciole\ElasticsearchDriver\elastic\SearchTransformers\BardTransformer::class` transformer class.
 

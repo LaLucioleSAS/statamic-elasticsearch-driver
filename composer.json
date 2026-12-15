@@ -6,7 +6,9 @@
     "type": "statamic-addon",
     "authors": [
         {
-            "name": "La Luciole SAS"
+            "name": "La Luciole SAS",
+            "email": "support@laluciole.dev",
+            "homepage": "https://www.laluciole.dev/"
         }
     ],
     "support": {

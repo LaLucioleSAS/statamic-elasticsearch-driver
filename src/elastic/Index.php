@@ -223,97 +223,93 @@ class Index extends BaseIndex
         int $offset = 0,
         $sites = null,
         $collections = null,
-        $status = null,
         $content_type = null, // accept array of parameters : asset, entry
+        array $fieldFilters = []
         )
     {
 
         $limit = $limit ?? 200;
         $tolerance = $this->toleranceConfig();
+        $hasTerm   = filled(trim((string) $term));
 
-        $use_status_filter = $status != null;
-        $use_collections_filter = $collections != null;
-        $use_content_type_filter = $content_type != null;
-        $use_sites_filter = $sites != null;
+        $should = [];
 
-        $match = [
-            'query'  => $term
-        ];
-
-        if ($tolerance['typo']['enabled']) {
-            $match['fuzziness']      = $tolerance['typo']['fuzziness'];
-            $match['prefix_length']  = $tolerance['typo']['prefix_length'];
-            $match['max_expansions'] = $tolerance['typo']['max_expansions'];
-        }
-
-        $should = [
-            ['multi_match' => $match],
-        ];
-
-        // if phonetic : no tolerance because too much noise
-        if ($tolerance['phonetic']['enabled']) {
-            $phoneticFields = array_map(
-                fn ($f) => $f . '.phonetic^' . $tolerance['phonetic']['boost'],
-                $tolerance['phonetic']['fields']
-            );
-
-            $should[] = [
-                'multi_match' => [
-                    'query'  => $term,
-                    'fields' => $phoneticFields,
-                    'type'   => 'best_fields',
-                ],
+        if ($hasTerm) {
+            $match = [
+                'query'  => $term
             ];
+
+            if ($tolerance['typo']['enabled']) {
+                $match['fuzziness']      = $tolerance['typo']['fuzziness'];
+                $match['prefix_length']  = $tolerance['typo']['prefix_length'];
+                $match['max_expansions'] = $tolerance['typo']['max_expansions'];
+            }
+
+            $should = [
+                ['multi_match' => $match],
+            ];
+
+            // if phonetic : no tolerance because too much noise
+            if ($tolerance['phonetic']['enabled']) {
+                $phoneticFields = array_map(
+                    fn ($f) => $f . '.phonetic^' . $tolerance['phonetic']['boost'],
+                    $tolerance['phonetic']['fields']
+                );
+
+                $should[] = [
+                    'multi_match' => [
+                        'query'  => $term,
+                        'fields' => $phoneticFields,
+                        'type'   => 'best_fields',
+                    ],
+                ];
+            }
         }
+
+
+        $bool = ['filter' => [], 'must_not' => []];
+
+        if ($hasTerm) {
+            $bool['should'] = $should;
+            $bool['minimum_should_match'] = 1;
+        } else {
+            // Search only in filters
+            $bool['must'] = [['match_all' => (object) []]];
+        }
+
+        // FILTERS
+        // Technical filters : collections, content_types, sites
+        if ($collections != null) {
+            $bool['filter'][] = ['terms' => ['collection' => $collections]];
+        }
+        if ($content_type != null) {
+            $bool['filter'][] = ['terms' => ['content_type' => $content_type]];
+        }
+        if ($sites != null) {
+            $bool['filter'][] = ['terms' => ['site' => $sites]];
+        }
+
+        // Custom filters
+        if (!empty($fieldFilters['filter'])) {
+            $bool['filter'] = array_merge($bool['filter'], $fieldFilters['filter']);
+        }
+        if (!empty($fieldFilters['must_not'])) {
+            $bool['must_not'] = array_merge($bool['must_not'], $fieldFilters['must_not']);
+        }
+
+        if (empty($bool['must_not'])) {
+            unset($bool['must_not']);
+        }
+
 
         $params = [
             'index' => $this->indexName(),
             'size' => $limit,
             'from' => $offset,
-            'body'  => [
-                'query' => [
-                    'bool' => [
-                        'filter' => [],
-                        'should' => $should,
-                        'minimum_should_match' => 1,
-                    ]
-                ]
-            ]
+            'body'  => ['query' => ['bool' => $bool]]
         ];
 
-    // FILTERS
-        if ($use_status_filter) {
-            $params["body"]["query"]["bool"]["filter"][] = [
-                "terms" => [
-                    "status" => $status,
-                ],
-            ];
-        }
-
-        if ($use_collections_filter) {
-            $params["body"]["query"]["bool"]["filter"][] = [
-                "terms" => [
-                    "collection" => $collections,
-                ],
-            ];
-        }
-
-        if ($use_content_type_filter) {
-            $params["body"]["query"]["bool"]["filter"][] = [
-                "terms" => [
-                    "content_type" => $content_type,
-                ],
-            ];
-        }
-
-        if ($use_sites_filter) {
-            $params["body"]["query"]["bool"]["filter"][] = [
-                "terms" => [
-                    "site" => $sites,
-                ],
-            ];
-        }
-
+        //Query
         $response = $this->client->search($params);
 
         return collect($response["hits"]["hits"])->map(function ($hit) {

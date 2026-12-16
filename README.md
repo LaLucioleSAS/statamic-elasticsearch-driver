@@ -1,32 +1,34 @@
-[[Statamic 6.0+]](https://statamic.com)
-
 # ElasticSearch driver for Statamic
 
 > This addon add's an Elasticsearch driver to Statamic builtin search system.
 
-### About ElasticSearch
-
-
 ### Features
+
 * Compatibility with both cloud and self-hosted ElasticSearch engine.
 * Ability to index collections, assets, taxonomies and users (like default search), but also assets content for specific file formats like PDF, XML, etc. Build with [Elastic Attachment processor](https://www.elastic.co/guide/en/elasticsearch/reference/current/attachment.html).
+* Configure tolerant search (fuziness, accents, synonyms, phonetic, and more to come!) 
 
 ### Compatibility
-Statamic versions: [Statamic 6.0+]
 
+Statamic versions: [[Statamic 6.0+]
+](https://statamic.com/)
 ElasticSearch versions: From [[ElasticSearch 8.19.0]](https://www.elastic.co/downloads/past-releases#elasticsearch)
 
 ## Installation and Setup
 
 ### How to Install
+
 You can install this addon via Composer:
-``` bash
+
+```bash
 composer require laluciole/elasticsearch-driver
 ```
 
 ### How to Use
+
 First, you need to declare the driver in `config/statamic/search.php`, to define the connection properties for your Elasticsearch server.
-``` php
+
+```php
 'elasticsearch' => [
     'hosts' => ['http://localhost:9200'],
     'apikey' => env('ELASTICSEARCH_API_KEY', 'YOUR_API_KEY'),
@@ -36,15 +38,45 @@ First, you need to declare the driver in `config/statamic/search.php`, to define
 Next, you need to configure new indexes using the addon. Indexes are configured in `config/statamic/search.php` and uses the standard Statamic index configuration.
 
 Here's an entry in `indexes` for the pages collection:
-``` php
+
+```php
 'public' => [
-    'driver' => 'ElasticSearch',
+    'driver' => 'elasticsearch',
     'searchables' => 'collection:pages',
     'fields' => ['title', 'description', 'content'],
 ],
 ```
+
 You can add more arguments, like :
-``` php
+
+#### Search index parameters
+
+##### Settings group
+| Parameter                | Accepted values | Default value | Usage |
+| ------------------------ | ------ | ----- | ----- |
+| assetscharlimit | Numeric       | 100000      | Define the indexed character limit for files      |
+| shards                         | Numeric       | 1      |       |
+| replicas                               | Numeric              | 0       |       |
+
+##### Tolerance Group
+| Parameter | Accepted values | Default value | Usage |
+| --- | --- | --- | --- |
+| accents | boolean | false |  |
+| separators | boolean | false |  |
+| char_filter | list | [] | Provide a list of character replacement (normalizing characters). Useful for French typography (curved vs. straight apostrophes) and ligatures.<br>Example : ```['’' => "'", 'œ' => 'oe', 'æ' => 'ae']``` |
+| typo.enabled | boolean | false |  |
+| typo.fuzziness | Check Elastic documentation | AUTO:3,6 | Fuzziness range for queries (see https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#fuzziness)   |
+| typo.prefix_length               | Numeric | 0         | Number of beginning characters left unchanged when creating expansions.                            |
+|  typo.max_expansions                                 |  Numeric| 50          | Maximum number of variations created                                                                                                   |
+| phonetic.enabled                                                     | boolean        | false            | BEFORE ENABLING, you need to install and enable the ElasticSearch plugin named analysis-phonetic.<br>Phonetic search cannot be combined with fuziness (cause too much noise).                                                                                                                                       |
+| phonetic.encoder                                                                     | metaphone / caverphone / double_metaphone        | metaphone                 |                                                                                                                                        |
+| language                                                                                     |                                                  | null                          |                                                                                                                                        |
+| fields                                                                                             | fieldnames                                                 | []                          | List of fields concerned by phonetic search.                                                                                                                                        |
+| synonyms.enable                                                     | boolean | false            | BEFORE ENABLING, please make sure to create your synonyms set in Kibana interface or via API.                                                                                                                                         |
+| synonyms.set                                                                    | string | null            | Synonyms set name.                                                                                                                                       |
+
+Example config :
+```php
 'settings' => [
     'assetscharlimit' => 100000,
     'shards'        => 1,
@@ -73,20 +105,6 @@ You can add more arguments, like :
 ],
 ```
 
-#### Search index parameters
-Settings group :
-
-Tolerance Group :
-* accents
-* separators
-* char_filter : Provide a list of character replacement (normalizing characters). Useful for French typography (curved vs. straight apostrophes) and ligatures.
-* typo.enabled : true or false
-* typo.fuzziness : fuzziness range for queries, based on https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#fuzziness (Default value is AUTO:3,6)
-* typo.prefix_length : Number of beginning characters left unchanged when creating expansions. Defaults to 0.
-* typo.max_expansions : Maximum number of variations created. Defaults to 50.
-* synonyms.enable
-* synonyms.set
- 
 
 If you use Bard fields, please use the `Laluciole\ElasticsearchDriver\elastic\SearchTransformers\BardTransformer::class` transformer class.
 

@@ -13,6 +13,7 @@ use Laluciole\ElasticsearchDriver\elastic\Query;
 class Index extends BaseIndex
 {
     const DRIVER_NAME = "ElasticSearch";
+    public const KEYWORD_FIELDS = ['site', 'status', 'collection', 'content_type'];
 
     /**
      * client
@@ -221,7 +222,6 @@ class Index extends BaseIndex
         $term,
         int $limit = null,
         int $offset = 0,
-        $sites = null,
         $collections = null,
         $content_type = null, // accept array of parameters : asset, entry
         array $fieldFilters = []
@@ -230,7 +230,8 @@ class Index extends BaseIndex
 
         $limit = $limit ?? 200;
         $tolerance = $this->toleranceConfig();
-        $hasTerm   = filled(trim((string) $term));
+        $term  = trim((string) $term);
+        $hasTerm = $term !== '' && $term !== '*';
 
         $should = [];
 
@@ -285,9 +286,6 @@ class Index extends BaseIndex
         if ($content_type != null) {
             $bool['filter'][] = ['terms' => ['content_type' => $content_type]];
         }
-        if ($sites != null) {
-            $bool['filter'][] = ['terms' => ['site' => $sites]];
-        }
 
         // Custom filters
         if (!empty($fieldFilters['filter'])) {
@@ -309,8 +307,12 @@ class Index extends BaseIndex
             'body'  => ['query' => ['bool' => $bool]]
         ];
 
+        Log::info('ES params', $params);
+
         //Query
         $response = $this->client->search($params);
+
+        Log::info('ES response', $response["hits"]);
 
         return collect($response["hits"]["hits"])->map(function ($hit) {
             $hit['reference'] = $hit["_id"];
@@ -410,12 +412,7 @@ class Index extends BaseIndex
 
         $tolerance = $this->toleranceConfig();
 
-        $properties = [
-            'site'         => ['type' => 'keyword'],
-            'status'       => ['type' => 'keyword'],
-            'collection'   => ['type' => 'keyword'],
-            'content_type' => ['type' => 'keyword'],
-        ];
+        $properties = array_fill_keys(self::KEYWORD_FIELDS, ['type' => 'keyword']);
 
         // if we use synonyms, check if synonym set exists before creating index
         if (!empty($tolerance['synonyms']['enabled'])) {

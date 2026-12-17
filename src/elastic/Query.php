@@ -13,11 +13,10 @@ class Query extends QueryBuilder
     {
         Log::info('ES getSearchResults', ['query' => $query, 'request' => request()->all()]);
 
-        $sites = request()->input("sites", null);
         $collections = request()->input("collections", null);
         $content_type = request()->input("content_type", null);
 
-        return $this->index->searchUsingApi($query, 200, 0, $sites, $collections, $content_type, $this->buildFieldFilters());
+        return $this->index->searchUsingApi($query, 200, 0, $collections, $content_type, $this->buildFieldFilters());
 
     }
 
@@ -28,9 +27,16 @@ class Query extends QueryBuilder
     protected function buildFieldFilters(): array
     {
 
-        $clauses = ['filter' => [], 'must_not' => []];
-        foreach (($this->index->config()['filterable'] ?? []) as $field) {
-            if (filled($value = request()->input($field))) {
+        $clauses   = ['filter' => [], 'must_not' => []];
+        $remaining = [];
+        $hasStatus = false;
+
+        foreach (($this->index->config()['filterable'] ?? []) as $param => $field) {
+            if (is_int($param)) {
+                $param = $field;
+            }
+
+            if (filled($value = request()->input($param))) {
                 $clauses['filter'][] = ['match' => [$field => ['query' => $value, 'operator' => 'and']]];
             }
         }
@@ -63,11 +69,11 @@ class Query extends QueryBuilder
                     break;
 
                 case 'In':
-                    $clauses['filter'][] = ['terms' => ["{$field}.raw" => $where['values']]];
+                    $clauses['filter'][] = ['terms' => [$this->exactField($field) => $where['values']]];
                     break;
 
                 case 'NotIn':
-                    $clauses['must_not'][] = ['terms' => ["{$field}.raw" => $where['values']]];
+                    $clauses['must_not'][] = ['terms' => [$this->exactField($field) => $where['values']]];
                     break;
 
                 default:
@@ -75,10 +81,18 @@ class Query extends QueryBuilder
             }
         }
 
+        if (!$hasStatus) {
+            $clauses['filter'][] = ['terms' => ['status' => ['published']]];
+        }
+
         $this->wheres = $remaining;
 
         return $clauses;
     }
 
+    protected function exactField(string $field): string
+    {
+        return in_array($field, Index::KEYWORD_FIELDS, true) ? $field : "{$field}.raw";
+    }
 
 }

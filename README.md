@@ -51,6 +51,12 @@ You can add more arguments, like :
 
 #### Search index parameters
 
+Filters
+| Parameter                | Accepted values | Default value | Usage |
+| ------------------------ | ------ | ----- | ----- |
+| filterable | fields       | []      | Define the filterable fields      |
+
+
 ##### Settings group
 | Parameter                | Accepted values | Default value | Usage |
 | ------------------------ | ------ | ----- | ----- |
@@ -77,6 +83,10 @@ You can add more arguments, like :
 
 Example config :
 ```php
+'filterable' => [
+    'city' => 'postal_address.city',
+    'category',
+],
 'settings' => [
     'assetscharlimit' => 100000,
     'shards'        => 1,

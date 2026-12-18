@@ -3,6 +3,7 @@
 namespace Laluciole\ElasticsearchDriver\elastic;
 
 use Statamic\Search\QueryBuilder;
+use Statamic\Support\Arr;
 
 use Illuminate\Support\Facades\Log;
 
@@ -31,13 +32,45 @@ class Query extends QueryBuilder
         $remaining = [];
         $hasStatus = false;
 
-        foreach (($this->index->config()['filterable'] ?? []) as $param => $field) {
+        foreach (($this->index->config()['filterable'] ?? []) as $param => $definition) {
             if (is_int($param)) {
-                $param = $field;
+                $param = is_array($definition) ? ($definition['field'] ?? null) : $definition;
             }
 
-            if (filled($value = request()->input($param))) {
-                $clauses['filter'][] = ['match' => [$field => ['query' => $value, 'operator' => 'and']]];
+            if (! $param) {
+                continue;
+            }
+
+            $options  = is_array($definition) ? $definition : ['field' => $definition];
+            $field    = $options['field'] ?? $param;
+            $exact    = (bool) ($options['exact'] ?? false);
+            $operator = $options['operator'] ?? 'or';
+
+            // ?category=coat or ?category[]=coat&category[]=parka
+            $values = collect(Arr::wrap(request()->input($param)))
+                ->filter(fn ($v) => is_scalar($v) && filled($v))
+                ->values()
+                ->all();
+
+            if (empty($values)) {
+                continue;
+            }
+
+            $makeClause = fn ($v) => $exact
+                ? ['term' => [$this->exactField($field) => $v]]
+                : ['match' => [$field => ['query' => $v, 'operator' => 'and']]];
+
+            if ($operator === 'and') {
+                foreach ($values as $v) {
+                    $clauses['filter'][] = $makeClause($v);
+                }
+            } elseif ($exact) {
+                $clauses['filter'][] = ['terms' => [$this->exactField($field) => $values]];
+            } else {
+                $clauses['filter'][] = ['bool' => [
+                    'should'               => array_map($makeClause, $values),
+                    'minimum_should_match' => 1,
+                ]];
             }
         }
 

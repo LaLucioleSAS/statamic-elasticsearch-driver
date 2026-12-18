@@ -86,6 +86,11 @@ Example config :
 'filterable' => [
     'city' => 'postal_address.city',
     'category',
+    'establishment_type' => [
+        'field'    => 'establishment_types',
+        'exact'    => true,
+        'operator' => 'or',
+    ],
 ],
 'settings' => [
     'assetscharlimit' => 100000,

@@ -69,6 +69,7 @@ Filters
 | --- | --- | --- | --- |
 | accents | boolean | false |  |
 | separators | boolean | false |  |
+| minimum_should_match           | string        | null      |              Prevents a single word from being enough to trace a document back<br>(ex. '2<75%' : matching 2 worlds required, 75% beyond) (see https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-minimum-should-match) |
 | char_filter | list | [] | Provide a list of character replacement (normalizing characters). Useful for French typography (curved vs. straight apostrophes) and ligatures.<br>Example : ```['’' => "'", 'œ' => 'oe', 'æ' => 'ae']``` |
 | typo.enabled | boolean | false |  |
 | typo.fuzziness | Check Elastic documentation | AUTO:3,6 | Fuzziness range for queries (see https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#fuzziness)   |
@@ -80,6 +81,10 @@ Filters
 | fields                                                                                             | fieldnames                                                 | []                          | List of fields concerned by phonetic search.                                                                                                                                        |
 | synonyms.enable                                                     | boolean | false            | BEFORE ENABLING, please make sure to create your synonyms set in Kibana interface or via API.                                                                                                                                         |
 | synonyms.set                                                                    | string | null            | Synonyms set name.                                                                                                                                       |
+| stopwords.enabled                                                                                |        | false                |                                                                                                                                                          |
+| stopwords.words                                                                                                 |        |                      |                                                                                                                                                          |
+| stopwords.elision_articles                                                                                                                | list       | null                     |                                                                                                                                                          |
+| stopwords.elision_articles_case                                                                                                                          | list       |                      |                                                                                                                                                          |
 
 Example config :
 ```php

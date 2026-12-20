@@ -14,6 +14,7 @@ class Index extends BaseIndex
 {
     const DRIVER_NAME = "ElasticSearch";
     public const KEYWORD_FIELDS = ['site', 'status', 'collection', 'content_type'];
+    public const SCORE_MULTIPLIER = 1000;
 
     /**
      * client
@@ -240,6 +241,11 @@ class Index extends BaseIndex
                 'query'  => $term
             ];
 
+            $minimumShouldMatch = $tolerance['minimum_should_match'] ?? null;
+            if ($minimumShouldMatch != null && !empty($minimumShouldMatch)) {
+                $match['minimum_should_match'] = $minimumShouldMatch;
+            }
+
             if ($tolerance['typo']['enabled']) {
                 $match['fuzziness']      = $tolerance['typo']['fuzziness'];
                 $match['prefix_length']  = $tolerance['typo']['prefix_length'];
@@ -250,6 +256,25 @@ class Index extends BaseIndex
                 ['multi_match' => $match],
             ];
 
+            // Bonus aux correspondances exactes. Un terme approché (fuzziness) n'est pénalisé que
+            // de (1 - distance/longueur) : pour « usn100 » vs « usn150 », seulement ×0,83, ce qui
+            // ne compense pas les écarts de score liés aux longueurs de champ. Cette clause
+            // n'ajoute du score qu'aux documents contenant réellement le terme saisi.
+            $exactBoost = $tolerance['exact_boost'] ?? null;
+            if (!empty($tolerance['typo']['enabled']) && !empty($exactBoost)) {
+                $exact = [
+                    'query' => $term,
+                    'boost' => (float) $exactBoost,
+                ];
+
+                if (!empty($minimumShouldMatch)) {
+                    $exact['minimum_should_match'] = $minimumShouldMatch;
+                }
+
+                $should[] = ['multi_match' => $exact];
+            }
+
+
             // if phonetic : no tolerance because too much noise
             if ($tolerance['phonetic']['enabled']) {
                 $phoneticFields = array_map(
@@ -257,13 +282,17 @@ class Index extends BaseIndex
                     $tolerance['phonetic']['fields']
                 );
 
-                $should[] = [
-                    'multi_match' => [
-                        'query'  => $term,
-                        'fields' => $phoneticFields,
-                        'type'   => 'best_fields',
-                    ],
+                $phoneticMatch = [
+                    'query'  => $term,
+                    'fields' => $phoneticFields,
+                    'type'   => 'best_fields',
                 ];
+
+                if ($minimumShouldMatch != null && !empty($minimumShouldMatch)) {
+                    $phoneticMatch['minimum_should_match'] = $minimumShouldMatch;
+                }
+
+                $should[] = ['multi_match' => $phoneticMatch];
             }
         }
 
@@ -316,7 +345,7 @@ class Index extends BaseIndex
 
         return collect($response["hits"]["hits"])->map(function ($hit) {
             $hit['reference'] = $hit["_id"];
-            $hit["search_score"] = $hit["_score"];
+            $hit["search_score"] = (int) round(($hit["_score"] ?? 0) * self::SCORE_MULTIPLIER);
 
             return $hit;
         });
@@ -519,6 +548,23 @@ class Index extends BaseIndex
         // Step 2 - Filters
         $filters = ['lowercase'];
 
+        // Stop words (articles, prépositions) + élisions (l'unité => unité, d'accueil => accueil)
+        // Placés avant l'accent folding : la liste contient des mots accentués (à)
+        $stopFilters = [];
+        if ($tolerance['stopwords']['enabled']) {
+            $analysis['filter']['elision_custom'] = [
+                'type'          => 'elision',
+                'articles'      => $tolerance['stopwords']['elision_articles'] !=null ? $tolerance['stopwords']['elision_articles'] : ['l', 'm', 't', 'qu', 'n', 's', 'j', 'd', 'c', 'jusqu', 'quoiqu', 'lorsqu', 'puisqu'],
+                'articles_case' => $tolerance['stopwords']['elision_articles_case'],
+            ];
+            $analysis['filter']['stopwords_custom'] = [
+                'type'      => 'stop',
+                'stopwords' => $tolerance['stopwords']['words'],
+            ];
+            $stopFilters = ['elision_custom', 'stopwords_custom'];
+            $filters = array_merge($filters, $stopFilters);
+        }
+
         // Accents
         if ($tolerance['accents']) {
             $analysis['filter']['accent_folding'] = [
@@ -706,6 +752,8 @@ class Index extends BaseIndex
             'accents'     => false,
             'separators'  => false,
             'char_filter' => [],
+            'minimum_should_match' => null,
+            'exact_boost' => 1,
             'typo'        => [
                 'enabled'        => false,
                 'fuzziness'      => 'AUTO:3,6',
@@ -722,6 +770,12 @@ class Index extends BaseIndex
             'synonyms' => [
                'enabled'  => false,
                'set'  => null,
+            ],
+            'stopwords' => [
+                'enabled' => false,
+                'words'   => null,
+                'elision_articles' => null,
+                'elision_articles_case' => false,
             ],
         ], $tolerance);
     }

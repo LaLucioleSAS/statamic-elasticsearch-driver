@@ -256,10 +256,7 @@ class Index extends BaseIndex
                 ['multi_match' => $match],
             ];
 
-            // Bonus aux correspondances exactes. Un terme approché (fuzziness) n'est pénalisé que
-            // de (1 - distance/longueur) : pour « usn100 » vs « usn150 », seulement ×0,83, ce qui
-            // ne compense pas les écarts de score liés aux longueurs de champ. Cette clause
-            // n'ajoute du score qu'aux documents contenant réellement le terme saisi.
+            // Bonus for exact term matching
             $exactBoost = $tolerance['exact_boost'] ?? null;
             if (!empty($tolerance['typo']['enabled']) && !empty($exactBoost)) {
                 $exact = [
@@ -340,8 +337,6 @@ class Index extends BaseIndex
 
         //Query
         $response = $this->client->search($params);
-
-        Log::info('ES response', $response["hits"]);
 
         return collect($response["hits"]["hits"])->map(function ($hit) {
             $hit['reference'] = $hit["_id"];
@@ -765,7 +760,7 @@ class Index extends BaseIndex
                 'encoder'  => 'metaphone',
                 'language' => null,
                 'fields'   => [],
-                'boost'    => 2.0,
+                'boost'    => 2,
             ],
             'synonyms' => [
                'enabled'  => false,

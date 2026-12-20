@@ -60,9 +60,9 @@ Filters
 ##### Settings group
 | Parameter                | Accepted values | Default value | Usage |
 | ------------------------ | ------ | ----- | ----- |
-| assetscharlimit | Numeric       | 100000      | Define the indexed character limit for files      |
-| shards                         | Numeric       | 1      |       |
-| replicas                               | Numeric              | 0       |       |
+| assetscharlimit | integer       | 100000      | Define the indexed character limit for files      |
+| shards                         | integer       | 1      | Define the number of shards for this index      |
+| replicas                               | integer              | 0       | Define the number of replicas for this index      |
 
 ##### Tolerance Group
 | Parameter | Accepted values | Default value | Usage |
@@ -70,21 +70,23 @@ Filters
 | accents | boolean | false |  |
 | separators | boolean | false |  |
 | minimum_should_match           | string        | null      |              Prevents a single word from being enough to trace a document back<br>(ex. '2<75%' : matching 2 worlds required, 75% beyond) (see https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-minimum-should-match) |
+| exact_boost                               | integer              | 1          | Search score bonus multiplier for exact term matching                                                                                                                                                                                                                                                |
 | char_filter | list | [] | Provide a list of character replacement (normalizing characters). Useful for French typography (curved vs. straight apostrophes) and ligatures.<br>Example : ```['’' => "'", 'œ' => 'oe', 'æ' => 'ae']``` |
 | typo.enabled | boolean | false |  |
 | typo.fuzziness | Check Elastic documentation | AUTO:3,6 | Fuzziness range for queries (see https://www.elastic.co/docs/reference/elasticsearch/rest-apis/common-options#fuzziness)   |
-| typo.prefix_length               | Numeric | 0         | Number of beginning characters left unchanged when creating expansions.                            |
-|  typo.max_expansions                                 |  Numeric| 50          | Maximum number of variations created                                                                                                   |
+| typo.prefix_length               | integer | 1         | Number of beginning characters left unchanged when creating expansions.                            |
+|  typo.max_expansions                                 |  integer| 50          | Maximum number of variations created                                                                                                   |
 | phonetic.enabled                                                     | boolean        | false            | BEFORE ENABLING, you need to install and enable the ElasticSearch plugin named analysis-phonetic.<br>Phonetic search cannot be combined with fuziness (cause too much noise).                                                                                                                                       |
 | phonetic.encoder                                                                     | metaphone / caverphone / double_metaphone        | metaphone                 |                                                                                                                                        |
-| language                                                                                     |                                                  | null                          |                                                                                                                                        |
-| fields                                                                                             | fieldnames                                                 | []                          | List of fields concerned by phonetic search.                                                                                                                                        |
+| phonetic.fields                                                                                     | fieldnames                                                 | []                          | List of fields concerned by phonetic search.                                                                                                                                       |
+| phonetic.boost                                                                                                    | integer                                                 | 2                          |                                                                                                                                        |
+| phonetic.language                                                                                     | lang                                                 | null                          | Language used for phonetic                                                                                                                                       |
 | synonyms.enable                                                     | boolean | false            | BEFORE ENABLING, please make sure to create your synonyms set in Kibana interface or via API.                                                                                                                                         |
 | synonyms.set                                                                    | string | null            | Synonyms set name.                                                                                                                                       |
 | stopwords.enabled                                                                                |        | false                |                                                                                                                                                          |
-| stopwords.words                                                                                                 |        |                      |                                                                                                                                                          |
-| stopwords.elision_articles                                                                                                                | list       | null                     |                                                                                                                                                          |
-| stopwords.elision_articles_case                                                                                                                          | list       |                      |                                                                                                                                                          |
+| stopwords.words                                                                                                 | list       | []                     | Custom list of words not used during search.<br>Example for french : ```['le', 'la', 'les', 'un', 'une', 'des', 'de', 'du', 'et', 'ou', 'à', 'au', 'aux', 'en'],```                                                                                                                                                         |
+| stopwords.elision_articles                                                                                                                | list       | ```['l', 'm', 't', 'qu', 'n', 's', 'j', 'd', 'c', 'jusqu', 'quoiqu', 'lorsqu', 'puisqu']```                     | Custom elision list.<br>Default is french one.                                                                                                                                                         |
+| stopwords.elision_articles_case                                                                                                                          | boolean       | false                     |                                                                                                                                                          |
 
 Example config :
 ```php
@@ -106,6 +108,8 @@ Example config :
     'accents'        => false,
     'separators'     => false,
     'char_filter'    => ['’' => "'", 'œ' => 'oe', 'æ' => 'ae'],
+    'minimum_should_match' => '2<75%',
+    'exact_boost' => 2,
     'typo'           => [
         'enabled'    => false,
         'fuzziness'  => 'AUTO:3,6',
@@ -121,6 +125,12 @@ Example config :
     'synonyms' => [
         'enabled' => false,
         'set'     => 'set_name',
+    ],
+    'stopwords' => [
+        'enabled' => false,
+        'words'   => null,
+        'elision_articles' => null,
+        'elision_articles_case' => true,
     ],
 ],
 ```
